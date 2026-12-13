@@ -91,4 +91,66 @@ public:
                       << " | цена: " << items[i].price
                       << " | кол-во: " << items[i].quantity << "\n";
     }
-}
+
+    double totalValue() const
+    {
+        double sum = 0;
+        for (int i = 0; i < count; ++i)
+            sum += items[i].price * items[i].quantity;
+        return sum;
+    }
+
+    bool saveToFile(const std::string &path) const
+    {
+        std::ofstream f(path);
+        if (!f)
+            return false;
+        for (int i = 0; i < count; ++i)
+            f << items[i].name << ';' << items[i].price << ';' << items[i].quantity << '\n';
+        return true;
+    }
+
+    bool loadFromFile(const std::string &path)
+    {
+        std::ifstream f(path);
+        if (!f)
+            return false; // файла нет — не ошибка
+        std::string line;
+        while (std::getline(f, line))
+        {
+            if (line.empty())
+                continue;
+            size_t p1 = line.find(';');
+            size_t p2 = line.find(';', p1 + 1);
+            if (p1 == std::string::npos || p2 == std::string::npos)
+            {
+                std::cout << "Пропущена битая строка: " << line << "\n";
+                continue;
+            }
+            Product p;
+            p.name = line.substr(0, p1);
+            try
+            {
+                p.price = std::stod(line.substr(p1 + 1, p2 - p1 - 1));
+            }
+            catch (...)
+            {
+                std::cout << "Битая цена, пропуск\n";
+                continue;
+            }
+            try
+            {
+                p.quantity = std::stoi(line.substr(p2 + 1));
+            }
+            catch (...)
+            {
+                std::cout << "Битое кол-во, пропуск\n";
+                continue;
+            }
+            add(p);
+        }
+        return true;
+    }
+
+    int getCount() const { return count; }
+};
