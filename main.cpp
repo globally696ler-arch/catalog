@@ -1,208 +1,331 @@
+#include "Catalog.h"
 #include <iostream>
-#include <fstream>
 #include <string>
-#include <limits>
+#include <cctype>
+#include <windows.h>
 
-// ---------- Структура товара ----------
-struct Product
+// ---------- вспомогательные ----------
+
+// Проверка названия: только буквы (лат/кир), пробел, дефис
+bool isValidName(const std::string &str)
 {
-    std::string name;
-    double price;
-    int quantity;
-};
+    if (str.empty())
+        return false;
 
-// ---------- Класс каталога ----------
-class Catalog
+    for (size_t i = 0; i < str.length(); ++i)
+    {
+        unsigned char c = static_cast<unsigned char>(str[i]);
+
+        if (c == ' ' || c == '-')
+            continue;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))
+            continue;
+        // UTF-8 русские буквы: первый байт 0xD0/0xD1, второй 0x80..0xBF
+        if ((c == 0xD0 || c == 0xD1) && i + 1 < str.length())
+        {
+            unsigned char n = static_cast<unsigned char>(str[i + 1]);
+            if (n >= 0x80 && n <= 0xBF)
+            {
+                ++i; // пропускаем второй байт
+                continue;
+            }
+        }
+        return false;
+    }
+    return true;
+}
+
+bool isAllDigits(const std::string &s, bool allowMinus, bool allowDot)
 {
-private:
-    Product *items; // динамический массив
-    int count;      // текущее число товаров
-    int capacity;   // выделенная ёмкость
-
-    void resize(int newCap)
+    if (s.empty())
+        return false;
+    bool hasDigit = false;
+    int dots = 0;
+    for (size_t i = 0; i < s.size(); ++i)
     {
-        Product *tmp = new Product[newCap];
-        for (int i = 0; i < count; ++i)
-            tmp[i] = items[i];
-        delete[] items; // освобождаем старую память
-        items = tmp;
-        capacity = newCap;
-    }
-
-public:
-    Catalog() : items(new Product[4]), count(0), capacity(4) {}
-
-    ~Catalog()
-    {
-        delete[] items; // деструктор: без утечек
-    }
-
-    void add(const Product &p)
-    {
-        if (count == capacity)
-            resize(capacity * 2);
-        items[count++] = p;
-    }
-
-    int find(const std::string &name) const
-    {
-        for (int i = 0; i < count; ++i)
-            if (items[i].name == name)
-                return i;
-        return -1;
-    }
-
-    bool remove(const std::string &name)
-    {
-        int idx = find(name);
-        if (idx == -1)
-            return false;
-        for (int i = idx; i < count - 1; ++i)
-            items[i] = items[i + 1];
-        --count;
-        return true;
-    }
-
-    bool edit(const std::string &name)
-    {
-        int idx = find(name);
-        if (idx == -1)
-            return false;
-        std::cout << "Новое название: ";
-        std::getline(std::cin, items[idx].name);
-        std::cout << "Новая цена: ";
-        std::cin >> items[idx].price;
-        std::cout << "Новое количество: ";
-        std::cin >> items[idx].quantity;
-        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-        return true;
-    }
-
-    void printAll() const
-    {
-        if (count == 0)
+        char c = s[i];
+        if (c == '-' && allowMinus && i == 0)
+            continue;
+        if (c == '.' && allowDot)
         {
-            std::cout << "Каталог пуст.\n";
-            return;
+            ++dots;
+            if (dots > 1)
+                return false;
+            continue;
         }
-        std::cout << "--- Товары ---\n";
-        for (int i = 0; i < count; ++i)
-            std::cout << i + 1 << ". " << items[i].name
-                      << " | цена: " << items[i].price
-                      << " | кол-во: " << items[i].quantity << "\n";
-    }
-
-    double totalValue() const
-    {
-        double sum = 0;
-        for (int i = 0; i < count; ++i)
-            sum += items[i].price * items[i].quantity;
-        return sum;
-    }
-
-    bool saveToFile(const std::string &path) const
-    {
-        std::ofstream f(path);
-        if (!f)
-            return false;
-        for (int i = 0; i < count; ++i)
-            f << items[i].name << ';' << items[i].price << ';' << items[i].quantity << '\n';
-        return true;
-    }
-
-    bool loadFromFile(const std::string &path)
-    {
-        std::ifstream f(path);
-        if (!f)
-            return false; // файла нет — не ошибка
-        std::string line;
-        while (std::getline(f, line))
+        if (c >= '0' && c <= '9')
         {
-            if (line.empty())
-                continue;
-            size_t p1 = line.find(';');
-            size_t p2 = line.find(';', p1 + 1);
-            if (p1 == std::string::npos || p2 == std::string::npos)
-            {
-                std::cout << "Пропущена битая строка: " << line << "\n";
-                continue;
-            }
-            Product p;
-            p.name = line.substr(0, p1);
-            try
-            {
-                p.price = std::stod(line.substr(p1 + 1, p2 - p1 - 1));
-            }
-            catch (...)
-            {
-                std::cout << "Битая цена, пропуск\n";
-                continue;
-            }
-            try
-            {
-                p.quantity = std::stoi(line.substr(p2 + 1));
-            }
-            catch (...)
-            {
-                std::cout << "Битое кол-во, пропуск\n";
-                continue;
-            }
-            add(p);
+            hasDigit = true;
+            continue;
+        }
+        return false;
+    }
+    return hasDigit;
+}
+
+int parseDouble(const std::string &s, bool &ok)
+{
+    // заглушка, не используется — оставлено для единообразия
+    (void)s;
+    ok = false;
+    return 0;
+}
+
+// Ручной парсинг int без try-catch
+bool readInt(const std::string &prompt, int &out, int minVal)
+{
+    std::string input;
+    while (true)
+    {
+        std::cout << prompt;
+        std::getline(std::cin, input);
+
+        if (input == "Esc" || input == "esc")
+            return false;
+        if (input == "F1" || input == "?")
+        {
+            std::cout << "[Справка] Введите целое число >= " << minVal
+                      << ". Esc — отмена.\n";
+            continue;
+        }
+        if (!isAllDigits(input, true, false))
+        {
+            std::cout << "Ошибка: введите целое число.\n";
+            continue;
+        }
+
+        int val = 0;
+        size_t start = (input[0] == '-') ? 1 : 0;
+        for (size_t i = start; i < input.size(); ++i)
+            val = val * 10 + (input[i] - '0');
+        if (input[0] == '-')
+            val = -val;
+
+        if (val < minVal)
+        {
+            std::cout << "Ошибка: число должно быть >= " << minVal << ".\n";
+            continue;
+        }
+        out = val;
+        return true;
+    }
+}
+
+// Ручной парсинг double без try-catch
+bool readDouble(const std::string &prompt, double &out)
+{
+    std::string input;
+    while (true)
+    {
+        std::cout << prompt;
+        std::getline(std::cin, input);
+
+        if (input == "Esc" || input == "esc")
+            return false;
+        if (input == "F1" || input == "?")
+        {
+            std::cout << "[Справка] Введите цену (число > 0). Esc — отмена.\n";
+            continue;
+        }
+
+        // заменяем запятую на точку
+        for (size_t i = 0; i < input.size(); ++i)
+            if (input[i] == ',')
+                input[i] = '.';
+
+        if (!isAllDigits(input, false, true))
+        {
+            std::cout << "Ошибка: введите число (например 12.50).\n";
+            continue;
+        }
+
+        // парсинг: целая и дробная часть
+        size_t dotPos = input.find('.');
+        std::string intPart = (dotPos == std::string::npos) ? input : input.substr(0, dotPos);
+        std::string fracPart = (dotPos == std::string::npos) ? "" : input.substr(dotPos + 1);
+
+        double val = 0.0;
+        for (size_t i = 0; i < intPart.size(); ++i)
+            val = val * 10.0 + (intPart[i] - '0');
+
+        double frac = 0.0;
+        double div = 1.0;
+        for (size_t i = 0; i < fracPart.size(); ++i)
+        {
+            frac = frac * 10.0 + (fracPart[i] - '0');
+            div *= 10.0;
+        }
+        val += frac / div;
+
+        if (val <= 0)
+        {
+            std::cout << "Ошибка: цена должна быть больше нуля.\n";
+            continue;
+        }
+        out = val;
+        return true;
+    }
+}
+
+bool readString(const std::string &prompt, std::string &out)
+{
+    while (true)
+    {
+        std::cout << prompt;
+        std::getline(std::cin, out);
+
+        if (out == "Esc" || out == "esc")
+            return false;
+        if (out == "F1" || out == "?")
+        {
+            std::cout << "[Справка] Введите название (только буквы). Esc — отмена.\n";
+            continue;
+        }
+        if (out.empty())
+        {
+            std::cout << "Ошибка: поле не может быть пустым.\n";
+            continue;
+        }
+        if (!isValidName(out))
+        {
+            std::cout << "Ошибка: только буквы, пробел и дефис (без цифр).\n";
+            continue;
         }
         return true;
     }
+}
 
-    int getCount() const { return count; }
-};
+// ---------- интерфейс ----------
 
-// ---------- Меню ----------
+void printSplash()
+{
+    std::cout << "========================================\n";
+    std::cout << "        КАТАЛОГ ТОВАРОВ  v1.0\n";
+    std::cout << "----------------------------------------\n";
+    std::cout << "  Учёт товаров: добавление, удаление,\n";
+    std::cout << "  поиск, сохранение в файл, отчёт.\n";
+    std::cout << "  Автор: Иванов И.И., группа ХХХ\n";
+    std::cout << "========================================\n\n";
+}
+
+void printHelp()
+{
+    std::cout << "\n=== СПРАВКА ===\n"
+              << "1. Добавить   — создаёт новый товар.\n"
+              << "2. Удалить    — удаляет товар по ID (с подтверждением).\n"
+              << "3. Найти      — поиск по части названия.\n"
+              << "4. Показать   — выводит весь каталог.\n"
+              << "5. Сохранить  — сохраняет данные в catalog.csv.\n"
+              << "6. Загрузить  — читает данные из catalog.csv.\n"
+              << "7. Отчёт      — сохраняет читаемый отчёт report.txt.\n"
+              << "8. Справка    — этот текст.\n"
+              << "0. Выход      — сохраняет и завершает работу.\n\n";
+}
+
+void printHint()
+{
+    std::cout << "[F1] Справка  [Esc] Отмена  [Enter] Подтвердить\n";
+}
+
+// ---------- main ----------
+
 int main()
 {
+    SetConsoleOutputCP(65001); // UTF-8 для вывода
+
+    printSplash();
+
     Catalog catalog;
-    catalog.loadFromFile("catalog.csv");
+    catalog.load("catalog.csv");
 
     int choice = -1;
     while (choice != 0)
     {
-        std::cout << "\n=== КАТАЛОГ ТОВАРОВ ===\n"
+        std::cout << "\n=== МЕНЮ ===\n"
                   << "1. Добавить\n2. Удалить\n3. Найти\n4. Показать все\n"
-                  << "5. Редактировать\n6. Общая стоимость\n0. Выход\nВыбор: ";
-        if (!(std::cin >> choice))
+                  << "5. Сохранить\n6. Загрузить\n7. Отчёт\n8. Справка\n0. Выход\n";
+        printHint();
+        std::cout << "Выбор: ";
+
+        std::string input;
+        std::getline(std::cin, input);
+
+        if (input == "Esc" || input == "esc")
         {
-            std::cin.clear();
-            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-            std::cout << "Неверный ввод!\n";
+            std::cout << "Выйти из программы? (y/n): ";
+            std::string ans;
+            std::getline(std::cin, ans);
+            if (ans == "y" || ans == "Y")
+                break;
             continue;
         }
-        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+        if (input == "F1" || input == "?")
+        {
+            printHelp();
+            continue;
+        }
+        if (!isAllDigits(input, true, false))
+        {
+            std::cout << "Неверный ввод. Введите число.\n";
+            continue;
+        }
+
+        // парсинг choice вручную
+        choice = 0;
+        size_t st = (input[0] == '-') ? 1 : 0;
+        for (size_t i = st; i < input.size(); ++i)
+            choice = choice * 10 + (input[i] - '0');
+        if (input[0] == '-')
+            choice = -choice;
 
         if (choice == 1)
         {
-            Product p;
-            std::cout << "Название: ";
-            std::getline(std::cin, p.name);
-            std::cout << "Цена: ";
-            std::cin >> p.price;
-            std::cout << "Количество: ";
-            std::cin >> p.quantity;
-            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-            catalog.add(p);
-            std::cout << "Добавлено.\n";
+            std::string name;
+            double price;
+            int qty;
+
+            if (!readString("Название: ", name))
+                continue;
+            if (!readDouble("Цена: ", price))
+                continue;
+            if (!readInt("Количество: ", qty, 1))
+                continue;
+
+            int newId = catalog.add(name, price, qty);
+            std::cout << "Добавлено. Присвоен ID: " << newId << "\n";
         }
         else if (choice == 2)
         {
-            std::string n;
-            std::cout << "Название: ";
-            std::getline(std::cin, n);
-            std::cout << (catalog.remove(n) ? "Удалено.\n" : "Не найдено.\n");
+            int id;
+            if (!readInt("Введите ID для удаления: ", id, 1))
+                continue;
+
+            if (catalog.indexById(id) == -1)
+            {
+                std::cout << "Товар не найден.\n";
+                continue;
+            }
+
+            std::cout << "Вы уверены, что хотите удалить товар ID " << id << "? (y/n): ";
+            std::string ans;
+            std::getline(std::cin, ans);
+            if (ans != "y" && ans != "Y")
+            {
+                std::cout << "Отменено.\n";
+                continue;
+            }
+
+            if (catalog.removeById(id))
+                std::cout << "Удалено.\n";
+            else
+                std::cout << "Товар не найден.\n";
         }
         else if (choice == 3)
         {
-            std::string n;
-            std::cout << "Название: ";
-            std::getline(std::cin, n);
-            int i = catalog.find(n);
-            std::cout << (i == -1 ? "Не найдено.\n" : "Найден.\n");
+            std::string query;
+            if (!readString("Введите часть названия: ", query))
+                continue;
+            catalog.searchByName(query);
         }
         else if (choice == 4)
         {
@@ -210,17 +333,36 @@ int main()
         }
         else if (choice == 5)
         {
-            std::string n;
-            std::cout << "Название: ";
-            std::getline(std::cin, n);
-            std::cout << (catalog.edit(n) ? "Изменено.\n" : "Не найдено.\n");
+            if (catalog.save("catalog.csv"))
+                std::cout << "Сохранено.\n";
+            else
+                std::cout << "Ошибка сохранения.\n";
         }
         else if (choice == 6)
         {
-            std::cout << "Общая стоимость: " << catalog.totalValue() << "\n";
+            if (catalog.load("catalog.csv"))
+                std::cout << "Загружено.\n";
+            else
+                std::cout << "Файл не найден.\n";
+        }
+        else if (choice == 7)
+        {
+            if (catalog.saveReport("report.txt"))
+                std::cout << "Отчёт сохранён в report.txt.\n";
+            else
+                std::cout << "Ошибка сохранения отчёта.\n";
+        }
+        else if (choice == 8)
+        {
+            printHelp();
+        }
+        else if (choice != 0)
+        {
+            std::cout << "Неизвестная команда.\n";
         }
     }
-    catalog.saveToFile("catalog.csv");
-    std::cout << "Данные сохранены. Выход.\n";
+
+    if (catalog.save("catalog.csv"))
+        std::cout << "Данные сохранены. Выход.\n";
     return 0;
 }
