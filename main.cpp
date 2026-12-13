@@ -220,3 +220,7 @@ int main()
             std::cout << "Общая стоимость: " << catalog.totalValue() << "\n";
         }
     }
+    catalog.saveToFile("catalog.csv");
+    std::cout << "Данные сохранены. Выход.\n";
+    return 0;
+}
