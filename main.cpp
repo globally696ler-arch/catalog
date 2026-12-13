@@ -154,3 +154,69 @@ public:
 
     int getCount() const { return count; }
 };
+
+// ---------- Меню ----------
+int main()
+{
+    Catalog catalog;
+    catalog.loadFromFile("catalog.csv");
+
+    int choice = -1;
+    while (choice != 0)
+    {
+        std::cout << "\n=== КАТАЛОГ ТОВАРОВ ===\n"
+                  << "1. Добавить\n2. Удалить\n3. Найти\n4. Показать все\n"
+                  << "5. Редактировать\n6. Общая стоимость\n0. Выход\nВыбор: ";
+        if (!(std::cin >> choice))
+        {
+            std::cin.clear();
+            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+            std::cout << "Неверный ввод!\n";
+            continue;
+        }
+        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+
+        if (choice == 1)
+        {
+            Product p;
+            std::cout << "Название: ";
+            std::getline(std::cin, p.name);
+            std::cout << "Цена: ";
+            std::cin >> p.price;
+            std::cout << "Количество: ";
+            std::cin >> p.quantity;
+            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+            catalog.add(p);
+            std::cout << "Добавлено.\n";
+        }
+        else if (choice == 2)
+        {
+            std::string n;
+            std::cout << "Название: ";
+            std::getline(std::cin, n);
+            std::cout << (catalog.remove(n) ? "Удалено.\n" : "Не найдено.\n");
+        }
+        else if (choice == 3)
+        {
+            std::string n;
+            std::cout << "Название: ";
+            std::getline(std::cin, n);
+            int i = catalog.find(n);
+            std::cout << (i == -1 ? "Не найдено.\n" : "Найден.\n");
+        }
+        else if (choice == 4)
+        {
+            catalog.printAll();
+        }
+        else if (choice == 5)
+        {
+            std::string n;
+            std::cout << "Название: ";
+            std::getline(std::cin, n);
+            std::cout << (catalog.edit(n) ? "Изменено.\n" : "Не найдено.\n");
+        }
+        else if (choice == 6)
+        {
+            std::cout << "Общая стоимость: " << catalog.totalValue() << "\n";
+        }
+    }
